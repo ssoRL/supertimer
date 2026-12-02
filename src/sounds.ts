@@ -158,6 +158,28 @@ export function startTicking(fromSeconds: number, segmentEnds: number[]): void {
   transport.start();
 }
 
+// How far the audio clock may drift from the UI clock before we resync it.
+// Large enough to ignore main-thread jitter, small enough to be barely audible.
+const MAX_DRIFT_SECONDS = 0.15;
+
+/**
+ * Keeps the audio in step with the UI clock. The audio clock is driven by the
+ * sound hardware and can stall (e.g. an audio glitch or system hiccup) while
+ * wall time keeps going, leaving every later sound late. If it has drifted,
+ * seek the transport back to the true run time.
+ */
+export function syncTicking(runSeconds: number): void {
+  const transport = Tone.getTransport();
+  if (transport.state !== 'started') {
+    return;
+  }
+  const drift = transport.seconds - runSeconds;
+  if (Math.abs(drift) > MAX_DRIFT_SECONDS) {
+    console.warn(`Audio clock drifted ${drift.toFixed(3)}s from timer; resyncing.`);
+    transport.seconds = runSeconds;
+  }
+}
+
 export function pauseTicking(): void {
   Tone.getTransport().pause();
 }

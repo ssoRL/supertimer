@@ -2,7 +2,7 @@ import { Segment } from "./Segment";
 import { RunningTimer } from "./RunningTimer";
 import { LoadTimers } from "./LoadTimers";
 import { useEffect, useState } from 'preact/hooks';
-import { finishTicking, initAudio, pauseTicking, startTicking, stopTicking } from './sounds';
+import { finishTicking, initAudio, pauseTicking, startTicking, stopTicking, syncTicking } from './sounds';
 import { deleteTimer, loadTimers, saveTimer, type SegmentConfig } from './storage';
 import './App.css';
 
@@ -30,15 +30,23 @@ export function App(): preact.JSX.Element {
       return;
     }
 
-    // Resume from wherever we left off.
-    const startTime = Date.now() - elapsed * 1000;
+    // Resume from wherever we left off. performance.now() is monotonic, so
+    // unlike Date.now() it can't jump if the system clock is adjusted.
+    const startTime = performance.now() - elapsed * 1000;
+    let lastSync = 0;
     const interval = setInterval(() => {
-      const newElapsed = (Date.now() - startTime) / 1000;
+      const now = performance.now();
+      const newElapsed = (now - startTime) / 1000;
       if (newElapsed >= totalDuration) {
         clearInterval(interval);
         finishTicking();
         setElapsed(null);
       } else {
+        // This is the master clock; pull the audio back in line if it drifted.
+        if (now - lastSync >= 250) {
+          lastSync = now;
+          syncTicking(newElapsed);
+        }
         // Preact runs effect cleanups after paint, so this interval can still
         // fire after Cancel; don't resurrect a cancelled run.
         setElapsed(prev => prev === null ? null : newElapsed);
